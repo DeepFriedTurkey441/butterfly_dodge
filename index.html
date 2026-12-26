@@ -1,17 +1,39 @@
 <!doctype html><html lang="en"><meta charset="utf-8">
-<title>Butterfly Dodge: Evolution • The Pursuit • 0.6.1</title>
+<title>Butterfly Dodge: Evolution • The Pursuit • 0.7.0</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 body{margin:0;background:skyblue;overflow:hidden}canvas{display:block;width:100vw;height:100dvh}
-</style>
-<canvas aria-label="Butterfly Dodge: Evolution. Enter to begin, hold Space to climb, release to descend. P for controls."></canvas>
+[hidden]{display:none!important}
+body.touch{background:#100e24;color:#fff5ce;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;font:600 clamp(13px,3.9dvh,20px) system-ui,sans-serif}
+.touch #stage{position:absolute;inset:0;margin:auto;width:min(100vw,177.77778dvh);height:min(100dvh,56.25vw);container-type:size}
+.touch canvas{width:100%;height:100%}
+#mobile{position:absolute;inset:0;pointer-events:none;display:grid;place-items:center;text-align:center}
+#mobile button,#mobile input{font:inherit;border:1px solid #8d85a5;border-radius:8px;background:#35314e;color:#fff5ce;min-height:42px;padding:5px 13px;touch-action:manipulation;pointer-events:auto}
+#mobile button:active{background:#645580}
+#mobile .gold{background:#ffce59;color:#1a1534;font-weight:800;border-color:#ffe194}
+#mobile .row{display:flex;align-items:center;justify-content:center;gap:1.4cqw;flex-wrap:wrap}
+#mobile .panel{box-sizing:border-box;width:100%;max-height:100%;overflow:auto;pointer-events:auto;background:#110f29f5;padding:4cqh 2cqw;display:grid;gap:3cqh;justify-items:center;touch-action:pan-y}
+#mobile .bottom{align-self:end;padding:2.3cqh 0 3cqh;gap:2cqh}
+#mobile h2,#rotate h2{margin:0;color:#ffd464;font:800 clamp(17px,6cqh,34px) monospace}
+#mobile .hint{color:#92f4dc}
+#mobile input{box-sizing:border-box;width:6em;text-transform:uppercase;text-align:center;font-size:17px;user-select:text;-webkit-user-select:text}
+#mobile .pause{position:absolute;right:0;top:0;background:#17142eeb;min-width:44px;padding:0;font-size:20px}
+#mobile .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+#mobile .grid button{font-size:clamp(11px,2.1cqw,18px);padding:4px 7px}
+#rotate{position:fixed;inset:0;background:radial-gradient(ellipse at top,#6c3660,#14142d 75%);display:grid;align-content:center;text-align:center;justify-items:center;gap:18px;padding:24px;font:500 17px/1.5 system-ui}
+#rotate .device{border:3px solid #98f6e2;border-radius:12px;width:102px;height:55px;display:grid;place-items:center;font-size:34px}
+</style><body>
+<main id="stage"><canvas aria-label="Butterfly Dodge: Evolution. Enter to begin, hold Space to climb, release to descend. P for controls."></canvas><div id="mobile"></div></main>
+<div id="rotate" hidden><div class="device">↻</div><h2>Butterfly Dodge</h2><strong>Turn your phone or tablet sideways</strong><div>Play in landscape with the browser open full width. If the screen stays upright, check rotation lock.</div><div>Tap to flap up. Stop tapping to glide down.</div></div>
 <script>
 'use strict';
 const canvas=document.querySelector('canvas'),c=canvas.getContext('2d');
+const mobile=navigator.maxTouchPoints>0&&(matchMedia('(pointer: coarse)').matches||/Android|iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+if(mobile)document.body.classList.add('touch');
 let W,H,U,S,dxScale,dyScale;
 function resize(){
- W=innerWidth;H=innerHeight;
- const d=Math.min(devicePixelRatio,2);
+ W=mobile?1280:innerWidth;H=mobile?720:innerHeight;
+ const d=mobile?1:Math.min(devicePixelRatio,2);
  canvas.width=W*d;canvas.height=H*d;c.setTransform(d,0,0,d,0,0);
  U=Math.min(W/1280,H/720); S=U;
  dxScale=W/384;dyScale=(H-78*S)/150
@@ -131,9 +153,9 @@ for(const [title,goal,density] of [['COLOR REVOLUTION',45,6],['FLOWER POWER',50,
 let mode='title',clock=0,stateTime=0,game,entry=read('pilot','P1'),typed='',scores=read('scores',[]),cp=read('checkpoint',null),flash='',ttl=0;
 const keys=new Set();
 // Speed is a pilot preference, independent of held keys and stage resets.
-let selectedSpeed=read('speed',1);
+let selectedSpeed=mobile?1:read('speed',1);
 if(![1,2,3].includes(selectedSpeed))selectedSpeed=2;
-function view(m){mode=m;stateTime=0;keys.clear();ttl=0;mix()}
+function view(m){mode=m;stateTime=0;keys.clear();ttl=0;mix();if(mobile)touchUI()}
 function notice(s,t=.75){flash=s;ttl=t}
 // Shuffle a balanced deck once per attempt. Each net retains its
 // original direction and a fixed fraction of its previous velocity.
@@ -392,7 +414,8 @@ function tick(dt){
  g.guard-=dt;
  for(const pop of g.pops)pop.t+=dt;
  while(g.pops.length&&g.pops[0].t>.65)g.pops.shift();
- const up=keys.has('Space')||keys.has('ArrowUp'),down=keys.has('ArrowDown');
+ if(mobile)g.flap=Math.max(0,(g.flap||0)-dt);
+ const up=g.flap>0||keys.has('Space')||keys.has('ArrowUp'),down=g.diving||keys.has('ArrowDown');
  const target=up?-84:down?106:35;
  g.v+=(target-g.v)*(1-Math.exp(-dt/(up?.14:.11)));
  g.y+=g.v*dt;
@@ -477,17 +500,25 @@ function field(){
  butterfly(x,y,S*.88,g.v<0,Math.max(0,g.wingTime-1/120));c.globalAlpha=1;
  c.save();c.scale(S,S);
  const width=W/S, fs=Math.min(18,width/49);
+ if(mobile){
+  text(g.stage.title,14,21,22,true,'left');
+  text('Nectar '+g.count+'/'+g.stage.goal,347,21,22,true,'left');
+  text('♥ '+g.hp,570,21,24,true,'left');
+  text(g.hp===5?'Lives full':'+1 in '+(lifeInterval-g.count%lifeInterval),680,21,22,true,'left');
+  text(g.score+' pts',1080,21,23,true,'right')
+ }else{
  text(g.stage.title,14,19,16,true,'left');
  text('Nectar  '+g.count+' / '+g.stage.goal,205,19,17,true,'left',false);
  text('Lives',390,19,16,false,'left',false);
  for(let j=0;j<5;j++)text(j<g.hp?'♥':'♡',449+21*j,19,19,true);
  text('Speed  '+g.speed,582,19,16,false,'left',false);
  text(g.hp===5?'Lives full':'Next life in '+(lifeInterval-g.count%lifeInterval),730,19,16,false,'left',false);
- text('Points  '+g.score,width-14,19,17,true,'right',false);
- if(ttl>0)text(flash,width/2,47,15,true);
- text(meter(g),160,H/S-14,15,true,'left');
- text('Chain ×'+g.chain,12,H/S-14,14,true,'left');
- text('N  Music '+musicLabel()+'     B  Birds '+birdLabel()+'     '+(muted?'M  Sound off':'M  Sound on')+'     P  Pause',width-12,H/S-14,13,false,'right');
+ text('Points  '+g.score,width-(mobile?150:14),19,17,true,'right',false);
+ }
+ if(ttl>0)text(flash,width/2,mobile?62:47,mobile?21:15,true);
+ if(!mobile)text(meter(g),160,H/S-14,15,true,'left');
+ text('Chain ×'+g.chain,12,H/S-14,mobile?21:14,true,'left');
+ if(!mobile)text('N  Music '+musicLabel()+'     B  Birds '+birdLabel()+'     '+(muted?'M  Sound off':'M  Sound on')+'     P  Pause',width-12,H/S-14,13,false,'right');
  c.restore()
 }
 // Keep the original sunset artwork in its own low-resolution canvas.
@@ -594,8 +625,9 @@ function landscape(t){
    out.textAlign=align;out.textBaseline='middle';out.font='bold '+size+'px monospace';out.fillStyle=col;out.fillText(str,x,y)
   }
   out.fillStyle='#0d0923cc';out.fillRect(0,0,480,19);
-  caption('1980 → 1985 → 1990    /    v0.6.1   /   THE PURSUIT',12,10,6.5,gold);
+  caption('1980 → 1985 → 1990    /    v0.7.0   /   THE PURSUIT',12,10,6.5,gold);
   caption('BEST  '+String(scores[0]?.score||0).padStart(6,'0'),468,10,6.5,cream,'right');
+  if(mobile){out.restore();return}
   out.fillStyle='#b65833';out.fillRect(30,169,128,23);
   out.fillStyle=gold;out.fillRect(30,166,128,23);
   caption('ENTER   START FLIGHT',94,178,9,ink,'center');
@@ -642,10 +674,10 @@ function finale(){
  line(g.practice?'YOU ESCAPED!':'1990 COMPLETE',231,65,'#ffca53');
  line(g.practice?g.stage.title+'   /   '+g.stage.goal+' flowers':'9 flights   /   430 flowers',297,24);
  line('Survival bonus   +'+g.hp*1000,350,22);
- line('Pace bonuses   +'+g.banked,384,20);
+ if(!mobile)line('Pace bonuses   +'+g.banked,384,20);
  line(g.tag+'   '+g.score+' POINTS',432,36);
  line(g.practice||!hunting?'UNRANKED':g.score>g.wasBest?'NEW HIGH SCORE':'BEST   '+(scores[0]?.score||0),482,23,'#85ffd1');
- line('ENTER    Return to title',616,20);c.restore()
+ if(!mobile)line('ENTER    Return to title',616,20);c.restore()
 }
 
 const modern=(()=>{
@@ -900,7 +932,7 @@ function pilot(x,y){
 }
 return function(g,end=0){
  level=g.level;era=level>=6?2:1;t=g.time+end;D=(g.x-17)*800/384;
- const out=canvas.getContext('2d'),vw=innerWidth,vh=innerHeight;
+ const out=canvas.getContext('2d'),vw=mobile?1280:innerWidth,vh=mobile?720:innerHeight;
  
  if(art.width!==800){art.width=800;art.height=450}
  if(level!==backLevel||Math.abs(t-backTime)>=1/30-.00001||Math.abs(D-backDistance)>5){
@@ -951,21 +983,34 @@ return function(g,end=0){
  c.globalAlpha=1;
  if(!end){
   rect(0,0,W,24,ink);rect(0,23,W,1,era===1?gold:mint);
+  if(mobile){
+   label(g.stage.title,9,17,14,gold);
+   label('NECTAR '+g.count+'/'+g.stage.goal,200,17,14,cream);
+   label('LIVES '+g.hp,335,17,14,mint);
+   label(g.hp<5?'+1 IN '+(lifeInterval-g.count%lifeInterval):'FULL',440,17,14,cream);
+   label('PTS '+g.score,688,17,14,cream,'right')
+  }else{
   label((g.practice?'TEST':era===1?'1985':'1990')+'  '+g.stage.title,10,16,11,gold);
   label('NECTAR '+g.count+'/'+g.stage.goal,195,16,11,cream);
   label('LIVES '+g.hp,308,16,11,mint);
   label(g.hp<5?'NEXT +1 IN '+(lifeInterval-g.count%lifeInterval):'FULL',377,16,10,cream);
-  label('SPEED '+g.speed,500,16,11,gold);label('PTS '+g.score,789,16,12,cream,'right');
-  rect(0,432,W,18,ink);label('CHAIN ×'+g.chain,10,445,10,cream);
-  label(meter(g),789,445,11,gold,'right');
+  label('SPEED '+g.speed,500,16,11,gold);label('PTS '+g.score,mobile?704:789,16,12,cream,'right');
+  }
+  rect(0,432,W,18,ink);label('CHAIN ×'+g.chain,10,445,mobile?13:10,cream);
+  if(!mobile)label(meter(g),789,445,11,gold,'right');
   const warning=h?.warning;
-  label(warning?'CLIMB OR DIVE   •   AVOID THE BAND':ttl>0?flash:'',330,445,10,warning?'#ff9683':mint,'center')
+  label(warning?'CLIMB OR DIVE   •   AVOID THE BAND':ttl>0?flash:'',mobile?425:330,445,mobile?13:10,warning?'#ff9683':mint,'center')
  }
  out.save();out.imageSmoothingEnabled=false;out.drawImage(art,0,0,vw,vh);out.restore()
 }
 
 })();
 function render(){
+ if(mobile&&!['title','play','won','warp'].includes(mode)){
+  if(mode==='entry'||mode==='help'||mode==='scores'||mode==='practiceMenu')drawTitle(c);
+  else if(game.level>=3)modern(game);else{sky();field()}
+  return
+ }
  if(mode==='warp'){warp5();return}
  if(mode==='play'&&game.level>=3){modern(game);return}
  if(mode==='title'){drawTitle(c);return}
@@ -984,7 +1029,7 @@ function render(){
   row('Type up to three letters or numbers',26);
   if(cp)row('A new game replaces your checkpoint.',70,17);
   row('Enter  Start flight      Esc  Back',146,20,true);
-  row('6 nets    /    30 flowers    /    +1 life every 10',220,18);
+  row('6 nets    /    30 flowers    /    +1 life every 20',220,18);
   row('Hold Space to climb. Release to glide down.   →  Fly faster',262,18)
  }else if(mode==='scores'){
   row('High scores',-253,40,true);
@@ -1018,12 +1063,13 @@ function render(){
  c.restore()
 }
 canvas.addEventListener('click',e=>{
- if(mode!=='title')return;
+ if(mobile||mode!=='title')return;
  const x=e.clientX/W*480,y=e.clientY/H*270;
  if(x>=30&&x<=158&&y>=166&&y<=192){unlock();typed='';view('entry')}
  else if(cp&&x>=30&&x<160&&y>=196&&y<=211){unlock();resume()}
 });
 window.addEventListener('keydown',e=>{
+ if(mobile&&(e.target.tagName==='INPUT'||!rotate.hidden))return;
  if(e.metaKey||e.ctrlKey||e.altKey)return;
  e.preventDefault();if(e.repeat)return;unlock();
  const k=e.code;
@@ -1050,7 +1096,7 @@ window.addEventListener('keydown',e=>{
  }else if(mode==='play'||mode==='pause'){
   if(k==='KeyP'||k==='Escape')view(mode==='play'?'pause':'play');
   else if(k==='KeyQ'){record();view('title')}
-  else if(mode==='play'&&(k==='ArrowLeft'||k==='ArrowRight')){
+  else if(!mobile&&mode==='play'&&(k==='ArrowLeft'||k==='ArrowRight')){
    selectedSpeed=Math.max(1,Math.min(3,selectedSpeed+(k==='ArrowLeft'?-1:1)));
    game.speed=selectedSpeed;
    save('speed',selectedSpeed)
@@ -1063,6 +1109,100 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
 window.addEventListener('blur',()=>{if(mode==='play')view('pause')});
+// Touch interface uses the same state transitions and simulation as the keyboard game.
+const ui=document.querySelector('#mobile'),rotate=document.querySelector('#rotate');
+let finger=null;
+function releaseTouch(){
+ finger=null;
+ if(game){game.flap=0;game.diving=false}
+}
+function orientation(){
+ if(!mobile)return;
+ rotate.hidden=innerWidth>innerHeight;
+ if(!rotate.hidden&&mode==='play')view('pause');
+}
+function touchUI(){
+ if(!mobile)return;
+ releaseTouch();ui.replaceChildren();
+ const add=(parent,tag,cls='',msg='')=>{
+  const el=document.createElement(tag);el.className=cls;el.textContent=msg;parent.append(el);return el
+ };
+ const btn=(parent,text,action,cls='')=>{
+  const el=add(parent,'button',cls,text);
+  el.onclick=()=>{unlock();action()};return el
+ };
+ if(mode==='play'){
+  btn(ui,'Ⅱ',()=>view('pause'),'pause').setAttribute('aria-label','Pause');return
+ }
+ if(mode==='warp')return;
+ const box=add(ui,'div','panel'+(['title','won'].includes(mode)?' bottom':''));
+ const row=()=>add(box,'div','row'),line=(msg,cls)=>add(box,'div',cls,msg),head=msg=>add(box,'h2','',msg);
+ const home=parent=>btn(parent,'Title',()=>{if(mode==='pause')record();view('title')});
+ const flight=()=>line('Tap anywhere to flap up. Stop tapping to glide down.','hint');
+ const soundButtons=()=>{
+  const r=row();
+  for(const [key,name] of [['M','Sound '+(muted?'off':'on')],['N','Music '+musicLabel()],['B','Birds '+birdLabel()]]){
+   btn(r,name,()=>{window.dispatchEvent(new KeyboardEvent('keydown',{code:'Key'+key}));touchUI()})
+  }
+ };
+ if(mode==='title'){
+  flight();const r=row();btn(r,'New flight',()=>view('entry'),'gold');
+  if(cp)btn(r,'Continue '+(cp.level+1),resume);
+  btn(r,'Menu',()=>view('help'))
+ }else if(mode==='entry'){
+  head('Ready to fly?');flight();line('Tap repeatedly to climb. Swipe down to dive. Speed is fixed at slow.');
+  const r=row();add(r,'label','','Initials').htmlFor='pilotName';
+  const name=add(r,'input');name.id='pilotName';name.value=entry;name.maxLength=3;name.autocomplete='off';
+  name.onfocus=()=>name.select();
+  const go=()=>{entry=name.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,3)||'P1';save('pilot',entry);name.blur();start(0,0,entry,Date.now())};
+  name.onkeydown=e=>{if(e.key==='Enter')go()};
+  if(cp)line('Starting over replaces your saved checkpoint.');
+  const actions=row();home(actions);btn(actions,'Start flight',go,'gold')
+ }else if(mode==='pause'||mode==='help'){
+  const paused=mode==='pause';head(paused?'Paused':'Flight menu');flight();
+  line('Swipe down to dive. Avoid nets and hunting birds. +1 life every 20 flowers.');
+  if(paused)line('Chain ×'+game.chain+'   •   '+game.count+' flowers   •   '+game.score+' points');
+  else{
+   const r=row();btn(r,'Practice',()=>view('practiceMenu'));btn(r,'Scores',()=>view('scores'));
+   btn(r,'Predators '+(hunting?'on':'off'),()=>{hunting=!hunting;save('hunting',hunting);cp=read(hunting?'checkpoint':'testCheckpoint',null);touchUI()})
+  }
+  soundButtons();const r=row();home(r);if(paused)btn(r,'Resume',()=>view('play'),'gold')
+ }else if(mode==='practiceMenu'){
+  head('Practice • unranked');const grid=add(box,'div','grid');
+  stages.forEach((s,i)=>btn(grid,(i+1)+' '+s.title,()=>start(i,0,entry,0,true)));
+  btn(box,'Back',()=>view('help'))
+ }else if(mode==='scores'){
+  head('High scores');line(scores.length?scores.map((s,i)=>(i+1)+'. '+s.tag+'  '+s.score).join('    •    '):'No scores yet');
+  btn(box,'Back',()=>view('help'))
+ }else if(mode==='won'){
+  home(row())
+ }else if(mode==='lost'||mode==='clear'){
+  const lost=mode==='lost';head(lost?'Game over':'Level complete');
+  line(game.stage.title+'   •   '+game.count+' flowers   •   '+game.score+' points');
+  if(!lost){line('Survival bonus +'+game.hp*1000);line(nextTip(game.level+1),'hint')}
+  const r=row();home(r);btn(r,lost?'Retry':'Continue',()=>game.practice?start(game.level,0,entry,0,true):resume(),'gold')
+ }
+}
+if(mobile){
+ canvas.setAttribute('aria-label','Butterfly Dodge. Tap to flap, stop tapping to glide, swipe down to dive.');
+ window.addEventListener('resize',orientation);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='play')view('pause')});
+ document.addEventListener('pointerdown',e=>{
+  if(!rotate.hidden||mode!=='play'||e.target.closest('button,input')||e.button!==0)return;
+  e.preventDefault();unlock();
+  finger={id:e.pointerId,y:e.clientY};game.flap=.19;game.diving=false;game.v=Math.min(game.v,-50)
+ });
+ document.addEventListener('pointermove',e=>{
+  if(mode==='play'&&finger?.id===e.pointerId&&e.clientY-finger.y>Math.max(20,innerHeight*.06)){
+   game.flap=0;game.diving=true;game.v=Math.max(game.v,60)
+  }
+ });
+ for(const event of ['pointerup','pointercancel'])document.addEventListener(event,e=>{
+  if(finger?.id===e.pointerId){finger=null;game.diving=false}
+ });
+ orientation();touchUI()
+}
+
 let prev=performance.now(),acc=0;
 function frame(now){
  acc+=Math.min(.08,(now-prev)/1000);prev=now;
